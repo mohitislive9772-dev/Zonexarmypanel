@@ -1,22 +1,196 @@
-{
-  "name": "zonexarmy-panel",
-  "private": true,
-  "version": "1.0.0",
-  "type": "module",
-  "scripts": {
-    "dev": "vite",
-    "build": "vite build",
-    "preview": "vite preview"
-  },
-  "dependencies": {
-    "firebase": "^11.0.0",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1"
-  },
-  "devDependencies": {
-    "@types/react": "^18.3.3",
-    "@types/react-dom": "^18.3.0",
-    "@vitejs/plugin-react": "^4.3.1",
-    "vite": "^5.4.0"
+
+import { useState, useEffect } from 'react'
+import { initializeApp } from 'firebase/app'
+import { getDatabase, ref, onValue } from 'firebase/database'
+
+function App() {
+  const [accounts, setAccounts] = useState([])
+  const [firebaseUrl, setFirebaseUrl] = useState('')
+  const [key, setKey] = useState('')
+  const [bulkText, setBulkText] = useState('')
+  const [connected, setConnected] = useState(null)
+  const [status, setStatus] = useState('')
+
+  useEffect(() => {
+    const saved = localStorage.getItem('zonexarmy_accounts')
+    if (saved) {
+      try {
+        setAccounts(JSON.parse(saved))
+      } catch (e) {
+        console.error(e)
+      }
+    }
+  }, [])
+
+  const saveAccounts = (newAccounts) => {
+    setAccounts(newAccounts)
+    localStorage.setItem('zonexarmy_accounts', JSON.stringify(newAccounts))
   }
+
+  const generateKey = () => {
+    return Math.random().toString(36).substring(2, 7).toUpperCase()
+  }
+
+  const addAccount = () => {
+    if (!firebaseUrl.trim()) {
+      alert('Firebase URL required')
+      return
+    }
+
+    const finalKey = key.trim() || generateKey()
+    const newAcc = {
+      id: Date.now(),
+      url: firebaseUrl.trim(),
+      key: finalKey,
+      name: `Account ${accounts.length + 1}`
+    }
+
+    saveAccounts([...accounts, newAcc])
+    setFirebaseUrl('')
+    setKey('')
+  }
+
+  const handleBulk = () => {
+    const lines = bulkText.split('\n').filter(l => l.trim())
+    if (lines.length === 0) return
+
+    let updated = [...accounts]
+
+    lines.forEach((line, index) => {
+      const parts = line.split(',').map(s => s.trim())
+      const url = parts[0]
+      const k = parts[1] || generateKey()
+
+      if (url) {
+        updated.push({
+          id: Date.now() + index,
+          url,
+          key: k,
+          name: `Bulk ${updated.length + 1}`
+        })
+      }
+    })
+
+    saveAccounts(updated)
+    setBulkText('')
+  }
+
+  const connectAccount = (acc) => {
+    setStatus('Connecting...')
+    try {
+      const firebaseConfig = {
+        databaseURL: acc.url
+      }
+
+      const app = initializeApp(firebaseConfig, `app-${acc.id}`)
+      const db = getDatabase(app)
+      const testRef = ref(db, '/')
+
+      onValue(
+        testRef,
+        () => {
+          setConnected(acc)
+          setStatus('Connected successfully')
+        },
+        (error) => {
+          setStatus('Connection failed: ' + error.message)
+          setConnected(null)
+        }
+      )
+    } catch (err) {
+      setStatus('Error: ' + err.message)
+      setConnected(null)
+    }
+  }
+
+  const deleteAccount = (id) => {
+    const updated = accounts.filter(a => a.id !== id)
+    saveAccounts(updated)
+    if (connected?.id === id) {
+      setConnected(null)
+      setStatus('')
+    }
+  }
+
+  return (
+    <div className="container">
+      <div className="logo">⚔</div>
+      <h1>ZONEXARMY</h1>
+      <p className="subtitle">Device Command Console</p>
+
+      <div className="card">
+        <div className="header">
+          <span>Saved Accounts</span>
+          <span className="badge">{accounts.length} accounts</span>
+        </div>
+
+        {accounts.length === 0 ? (
+          <div className="empty">No saved accounts</div>
+        ) : (
+          <div className="account-list">
+            {accounts.map(acc => (
+              <div key={acc.id} className="account-item">
+                <div className="info">
+                  <strong>{acc.name}</strong>
+                  <div className="url">{acc.url}</div>
+                  <div className="key">Key: {acc.key}</div>
+                </div>
+                <div className="actions">
+                  <button onClick={() => connectAccount(acc)}>Connect</button>
+                  <button className="danger" onClick={() => deleteAccount(acc.id)}>Delete</button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <button className="primary" onClick={addAccount}>
+          + New Account
+        </button>
+
+        <div className="form-group">
+          <input
+            type="text"
+            placeholder="Firebase URL"
+            value={firebaseUrl}
+            onChange={e => setFirebaseUrl(e.target.value)}
+          />
+          <input
+            type="text"
+            placeholder="Optional Key"
+            value={key}
+            onChange={e => setKey(e.target.value)}
+          />
+        </div>
+
+        <div className="divider">OR</div>
+
+        <textarea
+          placeholder={`Bulk paste — one per line:\nhttps://project1.firebaseio.com\nhttps://project2.firebaseio.com, OPTIONAL_KEY`}
+          value={bulkText}
+          onChange={e => setBulkText(e.target.value)}
+          rows={4}
+        />
+
+        <button className="secondary" onClick={handleBulk}>
+          Save & Connect Pasted Firebase
+        </button>
+
+        <p className="hint">
+          Firebase URL required · Key optional (auto 5-character code if blank)
+        </p>
+
+        {status && <div className="status">{status}</div>}
+        {connected && (
+          <div className="connected">
+            Connected to: <strong>{connected.name}</strong>
+          </div>
+        )}
+      </div>
+
+      <footer>ZONEXARMY · Authorized Use Only</footer>
+    </div>
+  )
 }
+
+export default App
